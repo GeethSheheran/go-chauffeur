@@ -100,6 +100,14 @@ export function configureAnalytics(accepted: boolean) {
 
 export function track(event: AnalyticsEvent, parameters: Record<string, string | number | null> = {}) {
   window.dispatchEvent(new CustomEvent("gochauffeur:analytics", { detail: { event, ...parameters } }));
+  // These existing handoff handlers run once, immediately before opening WhatsApp.
+  // Allowlist placements so no enquiry data or unrelated WhatsApp actions reach Meta.
+  const placement = parameters.location === "header" ? "header"
+    : parameters.location === "widget" ? "ride_planner" : null;
+  const meta = window as MetaWindow;
+  if (event === "whatsapp_click" && placement && meta.gochauffeurMeta?.accepted && safeMetaLocation()) {
+    meta.fbq?.("trackCustom", "WhatsAppClick", { placement });
+  }
   const browser = window as unknown as AnalyticsWindow;
   if (browser[`ga-disable-${GA_ID}`] === false) {
     // A WhatsApp handoff is an enquiry attempt, not a confirmed lead.

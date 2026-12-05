@@ -46,7 +46,7 @@ function withMetaBrowser(run, url = 'https://gochauffeur.lk/') {
   const originalWindow = globalThis.window;
   const originalDocument = globalThis.document;
   const scripts = [];
-  globalThis.window = { location: new URL(url) };
+  globalThis.window = { location: new URL(url), dispatchEvent: () => {} };
   globalThis.document = { referrer: '', createElement: () => ({}), head: { appendChild: (script) => scripts.push(script) } };
   const navigate = (path, consent = true) => {
     window.location = new URL(path, window.location);
@@ -124,4 +124,31 @@ test('navigation during download only tracks the current safe page', () => withM
   navigate('/?name=private');
   assert.equal(views().length, 1);
   assert.deepEqual(window.fbq.queue.at(-1), ['consent', 'revoke']);
+}));
+
+test('WhatsApp handoffs send one Meta event with only the allowed placement', () => withMetaBrowser(({ scripts, navigate, views }) => {
+  track('whatsapp_click', { location: 'header' });
+  navigate('/');
+  // The existing Pixel queue also accepts clicks while its script downloads.
+  track('whatsapp_click', { location: 'header', page: '/', message: 'private' });
+  scripts[0].onload();
+  track('whatsapp_click', { location: 'widget', item: 'private' });
+  track('whatsapp_click', { location: 'footer' });
+  track('generate_lead', { location: 'widget' });
+  const clicks = () => window.fbq.queue.filter((entry) => entry[0] === 'trackCustom');
+  assert.deepEqual(clicks(), [
+    ['trackCustom', 'WhatsAppClick', { placement: 'header' }],
+    ['trackCustom', 'WhatsAppClick', { placement: 'ride_planner' }],
+  ]);
+  assert.equal(views().length, 1);
+  navigate('/', false);
+  track('whatsapp_click', { location: 'header' });
+  assert.equal(clicks().length, 2);
+  navigate('/destinations');
+  track('whatsapp_click', { location: 'header' });
+  assert.equal(clicks().length, 3);
+  assert.equal(views().length, 2);
+  window.location = new URL('https://onboarding.gochauffeur.lk/');
+  track('whatsapp_click', { location: 'header' });
+  assert.equal(clicks().length, 3);
 }));
