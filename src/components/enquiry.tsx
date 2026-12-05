@@ -45,7 +45,6 @@ export function EnquiryProvider({ children }: { children: ReactNode }) {
   function send() {
     if (!enquiry) return;
     track("whatsapp_click", { location: enquiry.location, page: pathname, ...(enquiry.item ? { item: enquiry.item } : {}) });
-    if (enquiry.lead) track("generate_lead", enquiry.lead);
   }
   return <Context.Provider value={enquire}>
     {children}

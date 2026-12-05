@@ -1,7 +1,83 @@
 export type AnalyticsEvent = "whatsapp_click" | "generate_lead" | "widget_service_select" | "select_content" | "faq_open" | "filter_select";
 
 export const GA_ID = "G-S7JNWFEMBM";
-export const CONSENT_KEY = "gochauffeur:analytics-consent:v1";
+export const META_PIXEL_ID = "1934397974639478";
+export const CONSENT_KEY = "gochauffeur:analytics-consent:v2";
+type MetaPixel = {
+  (...args: unknown[]): void;
+  callMethod?: (...args: unknown[]) => void;
+  queue: unknown[][];
+  push: MetaPixel;
+  loaded: boolean;
+  version: string;
+  disablePushState: boolean;
+};
+type MetaState = { accepted: boolean; ready: boolean; page: string; sent: boolean };
+type MetaWindow = Window & { fbq?: MetaPixel; _fbq?: MetaPixel; gochauffeurMeta?: MetaState };
+const PUBLIC_PATHS = new Set(["/", "/destinations", "/things-to-do", "/privacy", "/terms"]);
+
+// Meta includes the document URL/referrer itself. Fail closed on arbitrary URL
+// data rather than forwarding query strings, fragments or unknown path segments.
+function safeMetaLocation() {
+  if (window.location.origin !== "https://gochauffeur.lk" ||
+      !PUBLIC_PATHS.has(window.location.pathname) || window.location.search || window.location.hash) return false;
+  if (!document.referrer) return true;
+  try {
+    const referrer = new URL(document.referrer);
+    return !referrer.search && !referrer.hash &&
+      (referrer.origin === window.location.origin ? PUBLIC_PATHS.has(referrer.pathname) : referrer.pathname === "/");
+  } catch { return false; }
+}
+
+function sendMetaPageView(browser: MetaWindow) {
+  const state = browser.gochauffeurMeta;
+  if (!state?.accepted || !state.ready || state.sent || !safeMetaLocation()) return;
+  state.sent = true;
+  browser.fbq?.("trackSingle", META_PIXEL_ID, "PageView");
+}
+
+export function configureMetaPixel(accepted: boolean, page: string) {
+  const browser = window as MetaWindow;
+  // The browser-document state also survives React remounts and effect replays.
+  const state = browser.gochauffeurMeta ??= { accepted: false, ready: false, page, sent: false };
+  if (state.page !== page) {
+    state.page = page;
+    state.sent = false;
+  }
+  const eligible = accepted && safeMetaLocation();
+  if (state.accepted !== eligible) browser.fbq?.("consent", eligible ? "grant" : "revoke");
+  state.accepted = eligible;
+  if (!eligible) return;
+  if (browser.fbq) {
+    sendMetaPageView(browser);
+    return;
+  }
+  const fbq = function (...args: unknown[]) {
+    if (fbq.callMethod) fbq.callMethod(...args);
+    else fbq.queue.push(args);
+  } as MetaPixel;
+  fbq.queue = [];
+  fbq.push = fbq;
+  fbq.loaded = true;
+  fbq.version = "2.0";
+  // Only the committed App Router effect owns navigation events.
+  fbq.disablePushState = true;
+  browser.fbq = fbq;
+  browser._fbq = browser._fbq || fbq;
+  fbq("consent", "grant");
+  fbq("set", "autoConfig", false, META_PIXEL_ID);
+  fbq("init", META_PIXEL_ID);
+  const script = document.createElement("script");
+  script.async = true;
+  script.src = "https://connect.facebook.net/en_US/fbevents.js";
+  script.referrerPolicy = "no-referrer";
+  script.onload = () => {
+    state.ready = true;
+    // Recheck consent and URL after download; never replay stale page events.
+    sendMetaPageView(browser);
+  };
+  document.head.appendChild(script);
+}
 type AnalyticsWindow = Window & { dataLayer?: unknown[]; gtag?: (...args: unknown[]) => void } & Partial<Record<`ga-disable-${string}`, boolean>>;
 
 export function configureAnalytics(accepted: boolean) {

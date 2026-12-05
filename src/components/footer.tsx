@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { services } from "@/lib/prices";
 import { Brand } from "./brand";
@@ -64,7 +65,7 @@ export function Footer() {
       <div className="footer-baseline">
         <div className="footer-credits">
           <span>© {new Date().getFullYear()} Go Technologies (Private) Limited.</span>
-          <AnalyticsConsent />
+          <Suspense fallback={null}><AnalyticsConsent /></Suspense>
           <span>Designed and built by <a href="https://www.tourithm.lk/" target="_blank" rel="noopener noreferrer">Tourithm</a></span>
         </div>
         <a href="#top" aria-label="Back to top"><Arrow /></a>

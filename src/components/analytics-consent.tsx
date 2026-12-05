@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
-import { configureAnalytics, CONSENT_KEY } from "@/lib/analytics";
+import { configureAnalytics, configureMetaPixel, CONSENT_KEY } from "@/lib/analytics";
 
 let choice: string | null = null;
 function snapshot() {
@@ -20,20 +21,30 @@ function subscribe(callback: () => void) {
 
 export function AnalyticsConsent() {
   const consent = useSyncExternalStore(subscribe, snapshot, () => "pending");
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  const page = `${pathname}?${search}`;
   const [editing, setEditing] = useState(false);
   useEffect(() => { configureAnalytics(consent === "accepted"); }, [consent]);
+  useEffect(() => {
+    const sync = () => configureMetaPixel(consent === "accepted", page);
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, [consent, page]);
   function choose(value: "accepted" | "declined") {
     choice = value;
     configureAnalytics(value === "accepted");
+    if (value === "declined") configureMetaPixel(false, page);
     try { localStorage.setItem(CONSENT_KEY, value); } catch { /* Keep the choice for this visit. */ }
     window.dispatchEvent(new Event("analytics-consent"));
     setEditing(false);
   }
   return <>
     <button className="analytics-settings" type="button" onClick={() => setEditing(true)}>Cookie settings</button>
-    {(consent === null || editing) && createPortal(<section className="analytics-consent" aria-label="Analytics cookie preferences">
-      <p>May we use Google Analytics cookies to understand visits and improve this website? You can change your choice in Cookie settings. <Link href="/privacy">Privacy notice</Link></p>
-      <div><button type="button" onClick={() => choose("declined")}>Decline analytics</button><button type="button" onClick={() => choose("accepted")}>Accept analytics</button></div>
+    {(consent === null || editing) && createPortal(<section className="analytics-consent" aria-label="Analytics and advertising cookie preferences">
+      <p>May we use Google Analytics and Meta Pixel cookies to understand visits, improve this website and measure advertising? You can change your choice in Cookie settings. <Link href="/privacy">Privacy notice</Link></p>
+      <div><button type="button" onClick={() => choose("declined")}>Decline cookies</button><button type="button" onClick={() => choose("accepted")}>Accept cookies</button></div>
     </section>, document.body)}
   </>;
 }
