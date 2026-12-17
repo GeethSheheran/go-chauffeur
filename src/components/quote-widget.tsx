@@ -2,8 +2,8 @@
 
 import { useId, useState, type KeyboardEvent } from "react";
 import { useSearchParams } from "next/navigation";
-import { allowances, services, usd, vehicles, getSmallestSuitableVehicle, type Service } from "@/lib/prices";
-import { estimateTrip, numberInRange, quoteMessage, tripReview, type Trip } from "@/lib/quote";
+import { allowances, services, usd, vehicles, getSmallestSuitableVehicle, isVehicleSuitable, type Service } from "@/lib/prices";
+import { estimateQuote, fareBasis, fixedAirportFare, numberInRange, quoteMessage, tripReview, type Trip } from "@/lib/quote";
 import { track } from "@/lib/analytics";
 import { useRouteDistance } from "./use-route-distance";
 import { DatePicker } from "./date-picker";
@@ -24,12 +24,12 @@ function Planner({ initial }: { initial: Service }) {
   const [days, setDays] = useState("5");
   const [travellers, setTravellers] = useState("2");
   const [pickup, setPickup] = useState("");
-  const [airport, setAirport] = useState("");
+  const [airportDropoff, setAirportDropoff] = useState(false);
+  const [stops, setStops] = useState<Trip["stops"]>();
+  const [hours, setHours] = useState(allowances.dayHours);
   const [destination, setDestination] = useState("");
-  const [airportPlaceId, setAirportPlaceId] = useState<string>();
   const [pickupPlaceId, setPickupPlaceId] = useState<string>();
   const [destinationPlaceId, setDestinationPlaceId] = useState<string>();
-  const route = useRouteDistance(service === "point-to-point", pickupPlaceId, destinationPlaceId);
   const [date, setDate] = useState("");
   const [vehicleNotice, setVehicleNotice] = useState<string | null>(null);
 
@@ -43,9 +43,21 @@ function Planner({ initial }: { initial: Service }) {
   const validDays = service === "multi-day" ? numberInRange(days, 2, 30) : true;
   const isSingleDayDuration = service === "multi-day" && days.trim() === "1";
 
-  const estimate = estimateTrip(service, vehicle, days, travellers, route.distanceKm);
+  const plan = { service, vehicle, days, travellers, pickup, destination, date, pickupPlaceId, destinationPlaceId, stops, airportDropoff, hours };
+  const route = useRouteDistance(plan);
+  const trip = { ...plan, distanceKm: route.distanceKm };
+  const estimate = estimateQuote(trip);
 
   function select(next: Service) {
+    if (next === service) return;
+    if (service === "airport" || next === "airport") {
+      setAirportDropoff(false);
+      setPickup("");
+      setPickupPlaceId(undefined);
+      setDestination("");
+      setDestinationPlaceId(undefined);
+      setStops(undefined);
+    }
     setService(next);
     track("widget_service_select", { service: next });
   }
@@ -67,7 +79,7 @@ function Planner({ initial }: { initial: Service }) {
     }
 
     const currentVehicle = vehicles.find((v) => v.id === vehicleId);
-    if (currentVehicle && currentVehicle.maxTravellers !== null && n > currentVehicle.maxTravellers) {
+    if (currentVehicle && !isVehicleSuitable(currentVehicle, n).suitable) {
       // Current vehicle is unsuitable -> auto-select smallest suitable alternative
       const alternative = getSmallestSuitableVehicle(n);
       if (alternative) {
@@ -75,7 +87,7 @@ function Planner({ initial }: { initial: Service }) {
         setVehicleNotice("We've updated your vehicle selection to comfortably accommodate your group.");
       }
     } else {
-      // Retain any still-suitable selection; do not auto-downgrade when the count decreases
+      // Keep the selection while it remains within the category’s passenger range.
       setVehicleNotice(null);
     }
   }
@@ -97,33 +109,25 @@ function Planner({ initial }: { initial: Service }) {
     document.getElementById(`${id}-${services[next].id}`)?.focus();
   }
 
-  const trip: Trip = {
-    service,
-    vehicle,
-    pickup: service === "airport" ? airport : pickup,
-    destination,
-    date,
-    days,
-    travellers,
-    pickupPlaceId: service === "airport" ? airportPlaceId : pickupPlaceId, destinationPlaceId, distanceKm: route.distanceKm,
-  };
   const message = quoteMessage(trip);
 
   function saveTrip(next: Trip) {
-    if (next.service === "airport") setAirportPlaceId(next.pickupPlaceId);
-    else setPickupPlaceId(next.pickupPlaceId);
+    setAirportDropoff(!!next.airportDropoff);
+    setPickupPlaceId(next.pickupPlaceId);
+    setPickup(next.pickup);
+    setStops(next.stops);
+    setHours(next.hours ?? allowances.dayHours);
     setDestinationPlaceId(next.destinationPlaceId);
     setService(next.service);
     setVehicleId(next.vehicle.id);
     setDays(next.days);
-    handleTravellersChange(next.travellers);
+    setTravellers(next.travellers);
+    setVehicleNotice(null);
     setDestination(next.destination);
     setDate(next.date);
-    if (next.service === "airport") setAirport(next.pickup);
-    else setPickup(next.pickup);
   }
 
-  const canProceed = isPositiveIntTravellers && (service !== "multi-day" || validDays);
+  const canProceed = isPositiveIntTravellers && (service !== "day" || (hours >= allowances.dayHours && hours <= allowances.maxDayHours && Number.isInteger(hours * 2))) && (service !== "multi-day" || validDays);
 
   return (
     <div className="quote-widget" id="services" aria-labelledby={`${id}-title`} data-lenis-prevent>
@@ -149,21 +153,35 @@ function Planner({ initial }: { initial: Service }) {
       </div>
       <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${service}`}>
         <div className="widget-fields">
+          {service === "airport" && <button className="text-action field-full" type="button" onClick={() => {
+            setAirportDropoff(!airportDropoff);
+            setPickup(destination);
+            setPickupPlaceId(destinationPlaceId);
+            setDestination(pickup);
+            setDestinationPlaceId(pickupPlaceId);
+          }}>{airportDropoff ? "Switch to airport pickup" : "Switch to airport drop-off"}</button>}
           <LocationInput
-            autoSelectAirport={service === "airport"}
-            label={service === "airport" ? "Pickup airport" : "Pickup"}
-            value={service === "airport" ? airport : pickup}
-            onChange={(value, placeId) => { (service === "airport" ? setAirport : setPickup)(value); (service === "airport" ? setAirportPlaceId : setPickupPlaceId)(placeId); }}
+            autoSelectAirport={service === "airport" && !airportDropoff}
+            label={service === "airport" && !airportDropoff ? "Pickup airport" : "Pickup"}
+            value={pickup}
+            onChange={(value, placeId) => { setPickup(value); setPickupPlaceId(placeId); }}
             placeholder="Hotel, city or airport"
           />
           <LocationInput
             key={service}
-            label={service === "multi-day" ? "Places you want to see" : service === "airport" ? "Drop-off hotel or area" : "Destination"}
+            autoSelectAirport={service === "airport" && airportDropoff}
+            label={service === "multi-day" ? "Places you want to see" : service === "airport" ? airportDropoff ? "Drop-off airport" : "Drop-off hotel or area" : "Destination"}
             value={destination}
-            onChange={(value, placeId) => { setDestination(value); setDestinationPlaceId(service === "multi-day" ? undefined : placeId); }}
+            stops={stops}
+            onChange={(value, placeId, selected) => { setDestination(value); setDestinationPlaceId(placeId); setStops(selected); }}
             placeholder={service === "multi-day" ? "e.g. Sigiriya, Kandy, Ella" : "Hotel, city or area"}
-            multiple={service === "multi-day"}
+            multiple={service !== "airport"}
           />
+          {service === "day" && <div className="field field-full">
+            <label htmlFor={`${id}-hours`}>Hours</label>
+            <input id={`${id}-hours`} aria-describedby={`${id}-hours-help`} type="number" min={allowances.dayHours} max={allowances.maxDayHours} step="0.5" value={hours || ""} onChange={e => setHours(Number(e.target.value))} />
+            <span className="location-hint" id={`${id}-hours-help`}>{allowances.dayHours} hours included. Add up to {allowances.maxDayHours - allowances.dayHours} hours in 30-minute steps.</span>
+          </div>}
           <DatePicker
             className={service !== "multi-day" ? "field-date" : ""}
             label={service === "multi-day" ? "Start date" : "Date"}
@@ -238,18 +256,11 @@ function Planner({ initial }: { initial: Service }) {
           </p>
         ) : null}
 
+        {!fixedAirportFare(trip) && <p className="small-note" role="status">{route.status}</p>}
         <div className="quote-estimate" aria-live="polite" aria-atomic="true">
           <div>
             <span className="estimate-detail">
-              {isLargeGroup
-                ? "Groups of 11+ · Custom quotation"
-                : service === "multi-day"
-                ? `${validDays ? days : "Your"} days · ${estimate.km ?? "—"} km included`
-                : service === "day"
-                ? `${allowances.dayKm} km · ${allowances.dayHours} hours`
-                : service === "airport"
-                ? "CMB → Central Colombo reference fare"
-                : route.distanceKm !== null ? `${route.distanceKm.toFixed(1)} km driving distance` : "Minimum fare · Route quoted by our team"}
+              {isLargeGroup ? "Groups of 11+ · Custom quotation" : !validDays ? "Choose 2–30 days" : fareBasis(trip)}
             </span>
             <strong>
               {isLargeGroup
@@ -272,7 +283,7 @@ function Planner({ initial }: { initial: Service }) {
           review={tripReview(trip)}
           trip={trip}
           onSaveTrip={saveTrip}
-          disabled={!canProceed || (service === "point-to-point" && route.loading)}
+          disabled={!canProceed || route.loading}
           lead={{
             service,
             vehicle: vehicle.name,

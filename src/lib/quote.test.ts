@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { vehicles, services, isVehicleSuitable, getSmallestSuitableVehicle } from "./prices.ts";
-import { estimateTrip, numberInRange, isPositiveInteger, quoteMessage, whatsappUrl, businessWhatsappUrl } from "./quote.ts";
+import { fixedAirportFare, estimateTrip, numberInRange, isPositiveInteger, quoteMessage, whatsappUrl, businessWhatsappUrl } from "./quote.ts";
 
 const economy = vehicles.find((v) => v.id === "economy")!;
 const comfort = vehicles.find((v) => v.id === "comfort")!;
@@ -14,8 +14,8 @@ test("approved concierge rate card: multi-day, day hire, airport, and point-to-p
   assert.deepEqual(estimateTrip("multi-day", comfort, "5"), { amount: 350, km: 600 });
   assert.deepEqual(estimateTrip("multi-day", comfort, "6"), { amount: 420, km: 720 });
   assert.deepEqual(estimateTrip("day", comfort, "1"), { amount: 80, km: 100 });
-  assert.deepEqual(estimateTrip("airport", comfort, "1"), { amount: 40, km: null });
-  assert.deepEqual(estimateTrip("point-to-point", comfort, "1"), { amount: 20, km: null });
+  assert.deepEqual(estimateTrip("airport", comfort, "1"), { amount: null, km: null });
+  assert.deepEqual(estimateTrip("point-to-point", comfort, "1"), { amount: 12, km: null });
 });
 
 test("Section 07 Acceptance Test: 5 days / Sedan / 2 travellers -> US$350; 600 km included", () => {
@@ -31,8 +31,8 @@ test("Section 07 Acceptance Test: 4 travellers selects Family Van -> US$525 for 
   assert.deepEqual(result, { amount: 525, km: 600 });
 });
 
-test("Section 07 Acceptance Test: Decrease travellers from 4 to 2 retains existing suitable Family Van", () => {
-  assert.equal(isVehicleSuitable(family, 2).suitable, true);
+test("Section 07 Acceptance Test: Decrease travellers from 4 to 2 requires a smaller vehicle", () => {
+  assert.equal(isVehicleSuitable(family, 2).suitable, false);
 });
 
 test("Section 07 Acceptance Test: 3 travellers -> Economy disabled; Sedan recommended", () => {
@@ -70,15 +70,14 @@ test("Section 07 Acceptance Test: 0, negative or fractional travellers -> Valida
   }
 });
 
-test("Section 07 Acceptance Test: 50 km Sedan transfer -> US$39 before approved supplements", () => {
-  // Transfer base $9 + (50 km * $0.60/km) = $39; minimum is $20 -> max(20, 39) = 39
+test("Section 07 Acceptance Test: 50 km Sedan transfer -> US$25", () => {
   const result = estimateTrip("point-to-point", comfort, "1", "2", 50);
-  assert.deepEqual(result, { amount: 39, km: 50 });
+  assert.deepEqual(result, { amount: 25, km: 50 });
 });
 
-test("Section 07 Acceptance Test: CMB <-> Central Colombo / SUV -> US$50 one way", () => {
-  const result = estimateTrip("airport", suv, "1", "2");
-  assert.deepEqual(result, { amount: 50, km: null });
+test("Section 07 Acceptance Test: CMB <-> Central Colombo / SUV -> US$35 one way", () => {
+  const result = estimateTrip("airport", suv, "1", "2", null, { fixedAirport: true });
+  assert.deepEqual(result, { amount: 35, km: null });
 });
 
 test("Section 07 Acceptance Test: Executive / Luxury -> No automatic fare; custom capacity and quotation", () => {
@@ -137,12 +136,51 @@ test("business WhatsApp handoff works without deployment configuration and respe
   }
 });
 
-test("road distance uses the minimum and preserves fractional kilometres and cents", () => {
-  assert.deepEqual(estimateTrip("point-to-point", comfort, "1", "2", 1), { amount: 20, km: 1 });
-  assert.deepEqual(estimateTrip("point-to-point", comfort, "1", "2", 50.75), { amount: 39.45, km: 50.75 });
-  for (const distance of [NaN, Infinity, -1, 0]) assert.deepEqual(estimateTrip("point-to-point", comfort, "1", "2", distance), { amount: 20, km: null });
+test("road distance uses the minimum and rounds only the total", () => {
+  assert.deepEqual(estimateTrip("point-to-point", comfort, "1", "2", 1), { amount: 12, km: 1 });
+  assert.deepEqual(estimateTrip("point-to-point", comfort, "1", "2", 50.75), { amount: 25, km: 50.75 });
+  for (const distance of [NaN, Infinity, -1, 0]) assert.deepEqual(estimateTrip("point-to-point", comfort, "1", "2", distance), { amount: 12, km: null });
   const message = quoteMessage({ service: "point-to-point", vehicle: comfort, pickup: "Colombo", destination: "Galle", date: "", days: "1", travellers: "2", distanceKm: 50.75 });
   assert.match(message, /Driving distance: 50.8 km/);
-  assert.match(message, /Indicative price: US\$39.45 per vehicle/);
+  assert.match(message, /Indicative price: US\$25 per vehicle/);
   assert.match(message, /Pricing version:/);
+});
+
+test("V1 rates for Economy, Sedan, SUV, Family and Group", () => {
+  const categories = [economy, comfort, suv, family, group];
+  const amounts = (service: "airport" | "point-to-point" | "day" | "multi-day", km?: number) =>
+    categories.map(v => estimateTrip(service, v, "2", undefined, km, { fixedAirport: service === "airport" }).amount);
+  assert.deepEqual(amounts("airport"), [20, 25, 35, 40, 50]);
+  assert.deepEqual(amounts("point-to-point", 1), [10, 12, 18, 22, 30]);
+  assert.deepEqual(amounts("point-to-point", 100), [39, 45, 52, 63, 80]);
+  assert.deepEqual(amounts("day", 100), [65, 80, 100, 110, 135]);
+  assert.deepEqual(amounts("day", 120), [72, 88, 109, 120, 150]);
+  assert.deepEqual(amounts("multi-day", 240), [120, 140, 190, 210, 260]);
+  assert.deepEqual(amounts("multi-day", 260), [127, 148, 199, 220, 275]);
+});
+
+test("airport zone requires a listed place on the correct side of CMB", () => {
+  const trip = { service: "airport" as const, vehicle: comfort, days: "", travellers: "2", date: "",
+    pickup: "CMB", destination: "Colombo", pickupPlaceId: "airport", destinationPlaceId: "approved" };
+  assert.equal(fixedAirportFare(trip, []), false);
+  assert.equal(fixedAirportFare(trip, ["approved"]), true);
+  assert.equal(fixedAirportFare({ ...trip, airportDropoff: true, pickupPlaceId: "approved", destinationPlaceId: "airport" }, ["approved"]), true);
+  assert.equal(fixedAirportFare({ ...trip, destinationPlaceId: undefined }, ["approved"]), false);
+  for (const km of [undefined, 0, NaN, Infinity, 250.001]) assert.equal(estimateTrip("airport", comfort, "", "2", km).amount, null);
+  assert.equal(estimateTrip("airport", comfort, "", "2", 250).amount, 105);
+  assert.equal(estimateTrip("point-to-point", comfort, "", "2", 300).amount, 125);
+});
+
+test("round once after distance and overtime, charge only confirmed waiting", () => {
+  assert.equal(estimateTrip("day", comfort, "", "2", 101.25, { hours: 10.5 }).amount, 83);
+  assert.equal(estimateTrip("day", suv, "", "2", 90, { hours: 12 }).amount, 114);
+  assert.equal(estimateTrip("day", comfort, "", "2", 90, { hours: 12.5 }).amount, null);
+  assert.equal(estimateTrip("airport", comfort, "", "2", 100, { customerWaitMinutes: 60 }).amount, 45);
+  assert.equal(estimateTrip("airport", comfort, "", "2", 100, { customerWaitMinutes: 61 }).amount, 48);
+  assert.equal(estimateTrip("airport", family, "", "4", null, { fixedAirport: true, customerWaitMinutes: 91 }).amount, 50);
+});
+
+test("Google road distances from CMB to Galle Fort, direct and via Colombo Fort", () => {
+  assert.equal(estimateTrip("airport", comfort, "", "2", 152.77).amount, 66);
+  assert.equal(estimateTrip("point-to-point", comfort, "", "2", 163.651).amount, 70);
 });

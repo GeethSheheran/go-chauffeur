@@ -3,9 +3,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { campaignReference, track } from "@/lib/analytics";
-import { businessWhatsappUrl, quoteMessage, tripReview, estimateTrip, numberInRange, type Trip } from "@/lib/quote";
+import { businessWhatsappUrl, quoteMessage, tripReview, estimateQuote, fixedAirportFare, numberInRange, type Trip } from "@/lib/quote";
 import { Arrow, WhatsAppIcon } from "./icons";
-import { vehicles, getSmallestSuitableVehicle } from "@/lib/prices";
+import { allowances, isVehicleSuitable, vehicles, getSmallestSuitableVehicle } from "@/lib/prices";
 import { useRouteDistance } from "./use-route-distance";
 import { DatePicker } from "./date-picker";
 import { ServiceSelect } from "./service-select";
@@ -23,7 +23,7 @@ export function EnquiryProvider({ children }: { children: ReactNode }) {
   const [enquiry, setEnquiry] = useState<Enquiry | null>(null);
   const [reference, setReference] = useState("");
   const [draft, setDraft] = useState<Trip | null>(null);
-  const route = useRouteDistance(draft?.service === "point-to-point", draft?.pickupPlaceId, draft?.destinationPlaceId);
+  const route = useRouteDistance(draft);
   const resolvedDraft = draft ? { ...draft, distanceKm: route.distanceKm } : null;
   const editButton = useRef<HTMLButtonElement>(null);
   const editor = useRef<HTMLFormElement>(null);
@@ -63,7 +63,7 @@ export function EnquiryProvider({ children }: { children: ReactNode }) {
         if (!resolvedDraft || route.loading) return;
         const draft = resolvedDraft;
         enquiry.onSaveTrip?.(draft);
-        setEnquiry({ ...enquiry, trip: draft, message: `${quoteMessage(draft)}${enquiry.location === "itinerary" && enquiry.item ? `\nItinerary: ${enquiry.item}` : ""}`, review: tripReview(draft), lead: { service: draft.service, vehicle: draft.vehicle.name, days: draft.service === "multi-day" && numberInRange(draft.days, 2, 30) ? Number(draft.days) : null, estimate_usd: estimateTrip(draft.service, draft.vehicle, draft.days, draft.travellers, draft.distanceKm).amount } });
+        setEnquiry({ ...enquiry, trip: draft, message: `${quoteMessage(draft)}${enquiry.location === "itinerary" && enquiry.item ? `\nItinerary: ${enquiry.item}` : ""}`, review: tripReview(draft), lead: { service: draft.service, vehicle: draft.vehicle.name, days: draft.service === "multi-day" && numberInRange(draft.days, 2, 30) ? Number(draft.days) : null, estimate_usd: estimateQuote(draft).amount } });
         setDraft(null); editButton.current?.focus();
       }}>
         <dl className="ride-review" data-editing={!!draft} key={draft ? "editing" : "review"}>
@@ -71,17 +71,20 @@ export function EnquiryProvider({ children }: { children: ReactNode }) {
             const field = ({ Service: "service", Pickup: "pickup", "Places to visit": "destination", "Drop-off": "destination", "Start date": "date", Date: "date", Days: "days", Travellers: "travellers", Vehicle: "vehicle" } as Record<string, "service" | "pickup" | "destination" | "date" | "days" | "travellers" | "vehicle">)[label];
             const id = `review-${field}`;
             return <div key={label} className={label === "Indicative price" ? "review-price" : ""}>
-              <dt>{draft && field ? <label htmlFor={id}>{label}</label> : label}</dt>
-              <dd>{draft && field ? field === "service" ? <ServiceSelect id={id} hideLabel value={draft.service} onChange={(service) => setDraft({ ...draft, service })} />
+              <dt>{draft && label === "Hours" ? <label htmlFor="review-hours">Hours</label> : draft && field ? <label htmlFor={id}>{label}</label> : label}</dt>
+              <dd>{draft && label === "Hours" ? <input id="review-hours" type="number" required min={allowances.dayHours} max={allowances.maxDayHours} step="0.5" value={draft.hours === 0 ? "" : draft.hours ?? allowances.dayHours} onChange={e => setDraft({ ...draft, hours: Number(e.target.value) })} /> : draft && field ? field === "service" ? <ServiceSelect id={id} hideLabel value={draft.service} onChange={(service) => setDraft({ ...draft, service,
+                  ...(service !== draft.service && (service === "airport" || draft.service === "airport")
+                    ? { airportDropoff: false, pickup: "", destination: "", pickupPlaceId: undefined, destinationPlaceId: undefined, stops: undefined } : {}),
+                })} />
                 : field === "vehicle" ? <VehicleSelect id={id} value={draft.vehicle.id} travellers={draft.travellers} onChange={(value) => setDraft({ ...draft, vehicle: vehicles.find((v) => v.id === value)! })} />
                 : field === "date" ? <DatePicker id={id} hideLabel label={label} value={draft.date} onChange={(date) => setDraft({ ...draft, date })} />
-                : field === "pickup" || field === "destination" ? <LocationInput autoSelectAirport={field === "pickup" && draft.service === "airport"} id={id} hideLabel label={label} placeholder="Hotel, city or area" multiple={field === "destination" && draft.service === "multi-day"} value={draft[field]} onChange={(value, placeId) => setDraft({ ...draft, [field]: value, [field === "pickup" ? "pickupPlaceId" : "destinationPlaceId"]: placeId, distanceKm: null })} />
+                : field === "pickup" || field === "destination" ? <LocationInput autoSelectAirport={draft.service === "airport" && field === (draft.airportDropoff ? "destination" : "pickup")} id={id} hideLabel label={label} placeholder="Hotel, city or area" stops={field === "destination" ? draft.stops : undefined} multiple={field === "destination" && draft.service !== "airport"} value={draft[field]} onChange={(value, placeId, stops) => setDraft({ ...draft, ...(field === "destination" ? { stops } : {}), [field]: value, [field === "pickup" ? "pickupPlaceId" : "destinationPlaceId"]: placeId, distanceKm: null })} />
                 : field === "travellers" ? <input id={id} type="number" min="1" max="20" step="1" value={draft.travellers} onChange={(e) => {
                     const val = e.target.value;
                     const n = Number(val);
                     let nextVehicle = draft.vehicle;
                     if (val.trim() !== "" && Number.isInteger(n) && n > 0 && n <= 10) {
-                      if (nextVehicle.maxTravellers !== null && n > nextVehicle.maxTravellers) {
+                      if (!isVehicleSuitable(nextVehicle, n).suitable) {
                         const smallest = getSmallestSuitableVehicle(n);
                         if (smallest) nextVehicle = smallest;
                       }
@@ -93,7 +96,7 @@ export function EnquiryProvider({ children }: { children: ReactNode }) {
             </div>;
           })}
         </dl>
-        {draft && <>{draft.service === "point-to-point" && <p className="small-note" role="status">{route.status}</p>}<p className="review-edit-note">Search Google Maps to select locations. Add multiple stops one by one.</p><div className="review-edit-actions"><button className="action action-dark" type="submit" disabled={route.loading}>Save changes <Arrow diagonal /></button><button className="outline-action" type="button" onClick={() => { setDraft(null); editButton.current?.focus(); }}>Discard changes</button></div></>}
+        {draft && <>{!fixedAirportFare(draft) && <p className="small-note" role="status">{route.status}</p>}<p className="review-edit-note">Search Google Maps to select locations. Add multiple stops one by one.</p><div className="review-edit-actions"><button className="action action-dark" type="submit" disabled={route.loading}>Save changes <Arrow diagonal /></button><button className="outline-action" type="button" onClick={() => { setDraft(null); editButton.current?.focus(); }}>Discard changes</button></div></>}
       </form> : <pre className="review-message">{enquiry?.message}</pre>}
       <div className="enquiry-actions review-actions" hidden={!!draft}>
         {handoffUrl ? <a className="action action-dark" href={handoffUrl} onClick={send} target="_blank" rel="noopener noreferrer"><WhatsAppIcon /><span>Send to WhatsApp</span><Arrow diagonal /></a> : <><button className="action action-dark" disabled>Send to WhatsApp</button><p role="status">WhatsApp enquiries are not connected yet. Please try again later.</p></>}

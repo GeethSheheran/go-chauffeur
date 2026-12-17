@@ -10,7 +10,7 @@ import { VehicleSelect } from "./vehicle-select";
 import { DatePicker } from "./date-picker";
 import { ServiceSelect } from "./service-select";
 import { LocationInput } from "./location-input";
-import { services, vehicles, getSmallestSuitableVehicle, type Service } from "@/lib/prices";
+import { services, vehicles, isVehicleSuitable, getSmallestSuitableVehicle, type Service } from "@/lib/prices";
 import { numberInRange, businessWhatsappUrl } from "@/lib/quote";
 import { usePathname } from "next/navigation";
 import { campaignReference, track } from "@/lib/analytics";
@@ -46,7 +46,7 @@ export function TripWalletProvider({ children }: { children: ReactNode }) {
     const n = Number(val);
     if (val.trim() !== "" && Number.isInteger(n) && n > 0 && n <= 10) {
       const cur = vehicles.find((v) => v.id === vehicleId);
-      if (cur && cur.maxTravellers !== null && n > cur.maxTravellers) {
+      if (cur && !isVehicleSuitable(cur, n).suitable) {
         const smallest = getSmallestSuitableVehicle(n);
         if (smallest) setVehicleId(smallest.id);
       }

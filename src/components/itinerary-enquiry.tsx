@@ -8,7 +8,7 @@ export function ItineraryEnquiry({ name, route, days, kind }: { name: string; ro
   const tour = kind === "tour";
   const trip: Trip = {
     service: tour ? "multi-day" : kind === "day" ? "day" : "airport",
-    pickup: kind === "airport" ? "Colombo airport (CMB)" : tour && route.startsWith("Kandy") ? "Kandy" : "Colombo",
+    pickup: kind === "airport" ? "Colombo airport (CMB)" : tour ? route.split("→")[0].trim() : "Colombo",
     destination: tour ? route.split("→").slice(1).map((place) => place.trim()).join("; ") : kind === "day" ? "City sights; Markets; Galle Face" : "Your hotel in Negombo or Colombo",
     date: "", days: tour ? String(days) : "", travellers: "", vehicle: vehicles.find((v) => v.id === "comfort")!,
   };

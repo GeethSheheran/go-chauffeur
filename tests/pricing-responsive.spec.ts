@@ -28,7 +28,7 @@ test("Phone pricing keeps every capacity and rate readable without horizontal sc
   }
   await page.setViewportSize({ width: 390, height: 844 });
   const comfort = cards.filter({ has: page.getByRole("heading", { name: "Comfort Sedan", exact: true }) });
-  await expect(comfort.locator(".mobile-price-rates dd")).toHaveText(["US$65", "US$72", "US$35", "US$20"]);
+  await expect(comfort.locator(".mobile-price-rates dd")).toHaveText(["US$70", "US$80", "US$25", "US$12", "US$5", "US$0.40", "US$0.40"]);
   await cards.last().screenshot({ path: `${captures}/executive-mobile.png`, animations: "disabled" });
   const results = await new AxeBuilder({ page }).include("#prices").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(results.violations).toEqual([]);
@@ -43,13 +43,13 @@ test("Larger screens retain the comparison table and tablet scrolling keeps vehi
     await expect(region).toBeVisible();
     await region.scrollIntoViewIfNeeded();
     await expect(page.locator(".mobile-price-list")).not.toBeVisible();
-    await expect(region.getByRole("columnheader")).toHaveCount(6);
+    await expect(region.getByRole("columnheader")).toHaveCount(9);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await region.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
     const bounds = (await region.boundingBox())!;
     const vehicle = (await region.getByRole("rowheader").first().boundingBox())!;
     expect(Math.abs(vehicle.x - bounds.x)).toBeLessThan(3);
-    await expect(region.getByRole("cell", { name: "US$15", exact: true })).toBeInViewport();
+    await expect(region.getByRole("cell", { name: "US$0.75", exact: true })).toBeInViewport();
     await region.evaluate((element) => { element.scrollLeft = 0; });
     if (width < 1101) await expect(page.locator(".price-scroll-hint")).toBeVisible();
     await region.screenshot({ path: `${captures}/table-${width}.png`, animations: "disabled" });

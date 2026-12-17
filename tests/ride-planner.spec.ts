@@ -25,9 +25,8 @@ test("Google suggestions and review preserve the complete WhatsApp enquiry", asy
   await pickup.fill("My guesthouse & garden");
   await page.getByLabel("Start date", { exact: true }).fill("2026-12-20");
   await page.getByLabel("Days", { exact: true }).fill("6");
-  await page.getByRole("combobox", { name: "Vehicle", exact: true }).click();
-  await page.getByRole("option", { name: /Family MPV \/ Van/ }).click();
   await page.getByLabel("Travellers", { exact: true }).fill("5");
+  await expect(page.getByRole("combobox", { name: "Vehicle", exact: true })).toContainText("Family MPV / Van");
   await page.getByRole("button", { name: "Review my ride", exact: true }).click();
   expect(page.context().pages()).toHaveLength(1);
   const dialog = page.getByRole("dialog");

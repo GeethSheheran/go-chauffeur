@@ -1,4 +1,4 @@
-export const PRICING_VERSION = "2026-11-22.1";
+export const PRICING_VERSION = "2026-12-13.1";
 
 export const services = [
   { id: "airport", label: "Airport transfer", short: "Airport transfer" },
@@ -14,11 +14,11 @@ export type Vehicle = {
   name: string;
   seats: string;
   suitability: string;
+  minTravellers: number;
   maxTravellers: number | null;
   multiDay: number | null;
   day: number | null;
   airport: number | null;
-  pointToPoint: number | null;
   transferBase: number | null;
   perKm: number | null;
   minimum: number | null;
@@ -31,8 +31,18 @@ export const allowances = {
   multiDayKm: 120,
   dayKm: 100,
   dayHours: 10,
+  maxDayHours: 12,
+  airportMaxKm: 250,
   airportWaitingFreeMinutes: 60,
 };
+
+// Only approved Google Place IDs qualify. An empty list enables no fixed fares.
+export const centralColomboIds = (process.env.NEXT_PUBLIC_CENTRAL_COLOMBO_PLACE_IDS ?? "")
+  .split(",").map(id => id.trim()).filter(Boolean);
+
+export function perKmUsd(rate: number | null) {
+  return rate === null ? "On request" : `US$${rate.toFixed(2)}`;
+}
 
 export const vehicles: Vehicle[] = [
   {
@@ -40,15 +50,15 @@ export const vehicles: Vehicle[] = [
     name: "Economy",
     seats: "1–2",
     suitability: "1–2 guests; about 2 medium suitcases",
+    minTravellers: 1,
     maxTravellers: 2,
     multiDay: 60,
     day: 65,
-    airport: 30,
-    pointToPoint: 15,
-    transferBase: 7,
-    perKm: 0.50,
-    minimum: 15,
-    tourExcessPerKm: 0.45,
+    airport: 20,
+    transferBase: 4,
+    perKm: 0.35,
+    minimum: 10,
+    tourExcessPerKm: 0.35,
     overtimePerHour: 5,
     airportWaitingPer30Min: 3,
   },
@@ -57,15 +67,15 @@ export const vehicles: Vehicle[] = [
     name: "Comfort Sedan",
     seats: "1–3",
     suitability: "1–3, depending on luggage",
+    minTravellers: 1,
     maxTravellers: 3,
     multiDay: 70,
     day: 80,
-    airport: 40,
-    pointToPoint: 20,
-    transferBase: 9,
-    perKm: 0.60,
-    minimum: 20,
-    tourExcessPerKm: 0.55,
+    airport: 25,
+    transferBase: 5,
+    perKm: 0.40,
+    minimum: 12,
+    tourExcessPerKm: 0.40,
     overtimePerHour: 5,
     airportWaitingPer30Min: 3,
   },
@@ -74,15 +84,15 @@ export const vehicles: Vehicle[] = [
     name: "Comfort SUV",
     seats: "1–3",
     suitability: "1–3 with luggage",
+    minTravellers: 1,
     maxTravellers: 3,
     multiDay: 95,
     day: 100,
-    airport: 50,
-    pointToPoint: 25,
-    transferBase: 12,
-    perKm: 0.75,
-    minimum: 25,
-    tourExcessPerKm: 0.65,
+    airport: 35,
+    transferBase: 7,
+    perKm: 0.45,
+    minimum: 18,
+    tourExcessPerKm: 0.45,
     overtimePerHour: 7,
     airportWaitingPer30Min: 3,
   },
@@ -91,15 +101,15 @@ export const vehicles: Vehicle[] = [
     name: "Family MPV / Van",
     seats: "4–6",
     suitability: "4–6, depending on seating/luggage",
+    minTravellers: 4,
     maxTravellers: 6,
     multiDay: 105,
     day: 110,
-    airport: 60,
-    pointToPoint: 30,
-    transferBase: 13,
-    perKm: 0.80,
-    minimum: 30,
-    tourExcessPerKm: 0.70,
+    airport: 40,
+    transferBase: 8,
+    perKm: 0.55,
+    minimum: 22,
+    tourExcessPerKm: 0.50,
     overtimePerHour: 7,
     airportWaitingPer30Min: 5,
   },
@@ -108,15 +118,15 @@ export const vehicles: Vehicle[] = [
     name: "Group Van",
     seats: "7–10",
     suitability: "7–10, depending on seating/luggage",
+    minTravellers: 7,
     maxTravellers: 10,
     multiDay: 130,
     day: 135,
-    airport: 70,
-    pointToPoint: 40,
-    transferBase: 16,
-    perKm: 1.00,
-    minimum: 40,
-    tourExcessPerKm: 0.85,
+    airport: 50,
+    transferBase: 10,
+    perKm: 0.70,
+    minimum: 30,
+    tourExcessPerKm: 0.75,
     overtimePerHour: 7,
     airportWaitingPer30Min: 5,
   },
@@ -125,11 +135,11 @@ export const vehicles: Vehicle[] = [
     name: "Executive / Luxury",
     seats: "On request",
     suitability: "Custom verified capacity",
+    minTravellers: 1,
     maxTravellers: null,
     multiDay: null,
     day: null,
     airport: null,
-    pointToPoint: null,
     transferBase: null,
     perKm: null,
     minimum: null,
@@ -150,7 +160,7 @@ export function isVehicleSuitable(vehicle: Vehicle, travellerCount: number): { s
   if (travellerCount > 10) {
     return { suitable: false, reason: `Not suitable for ${travellerCount} travellers (Groups above 10 require custom quote)` };
   }
-  if (vehicle.maxTravellers !== null && travellerCount > vehicle.maxTravellers) {
+  if (travellerCount < vehicle.minTravellers || (vehicle.maxTravellers !== null && travellerCount > vehicle.maxTravellers)) {
     return { suitable: false, reason: `Not suitable for ${travellerCount} travellers` };
   }
   return { suitable: true };
@@ -160,7 +170,7 @@ export function getSmallestSuitableVehicle(travellerCount: number): Vehicle | nu
   if (travellerCount > 10) return null;
   const standardVehicles = vehicles.filter((v) => v.maxTravellers !== null);
   for (const v of standardVehicles) {
-    if (v.maxTravellers !== null && travellerCount <= v.maxTravellers) {
+    if (isVehicleSuitable(v, travellerCount).suitable) {
       return v;
     }
   }

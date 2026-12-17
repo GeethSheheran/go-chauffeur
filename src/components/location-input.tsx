@@ -2,9 +2,10 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
-type Props = { label: string; value: string; onChange: (value: string, placeId?: string) => void; placeholder: string; multiple?: boolean; autoSelectAirport?: boolean; id?: string; hideLabel?: boolean };
+type Stop = { label: string; id: string };
+type Props = { label: string; value: string; onChange: (value: string, placeId?: string, stops?: Stop[]) => void; stops?: Stop[]; placeholder: string; multiple?: boolean; autoSelectAirport?: boolean; id?: string; hideLabel?: boolean };
 
-export function LocationInput({ label, value, onChange, placeholder, multiple = false, autoSelectAirport = false, id: suppliedId, hideLabel = false }: Props) {
+export function LocationInput({ label, value, onChange, placeholder, stops = [], multiple = false, autoSelectAirport = false, id: suppliedId, hideLabel = false }: Props) {
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
   const [open, setOpen] = useState(false);
@@ -57,15 +58,29 @@ export function LocationInput({ label, value, onChange, placeholder, multiple = 
     return () => { clearTimeout(timer); controller.abort(); };
   }, [query, open, autoSelectAirport]);
   const googleOptions = remote?.query === query ? remote.options : [];
-  const choices = googleOptions.filter(place => !selected.includes(place.label));
+  const choices = googleOptions;
   function choose(place: { id: string; label: string }) {
-    onChange(multiple ? [...selected, place.label, ""].join("; ") : place.label, multiple ? undefined : place.id);
+    if (!multiple) onChange(place.label, place.id);
+    else {
+      const next = [...selected, place.label];
+      const resolved = [...stops.slice(0, selected.length), place];
+      const complete = next.every((label, i) => resolved[i]?.label === label);
+      onChange(next.join("; ") + "; ", complete ? place.id : undefined, complete ? resolved : []);
+    }
     setActive(-1); setOpen(false);
   }
   return <div className="field location-field" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setActive(-1); } }}>
     {!hideLabel && <label htmlFor={id}>{label}</label>}
     <input id={id} role="combobox" aria-autocomplete="list" aria-expanded={!autoSelectAirport && open} aria-controls={`${id}-options`} aria-activedescendant={open && active >= 0 && choices[active] ? `${id}-option-${active}` : undefined} aria-describedby={multiple ? `${id}-hint` : undefined} autoComplete="off" readOnly={autoSelectAirport} value={value} placeholder={placeholder}
-      onFocus={() => { if (!autoSelectAirport) setOpen(true); }} onChange={(event) => { if (autoSelectAirport) return; onChange(event.target.value); setOpen(true); setActive(-1); }}
+      onFocus={() => { if (!autoSelectAirport) setOpen(true); }} onChange={(event) => { if (autoSelectAirport) return; const next = event.target.value;
+        const labels = next.split(";").map(s => s.trim()).filter(Boolean);
+        const prefix: Stop[] = [];
+        for (const [i, label] of labels.entries()) {
+          if (stops[i]?.label !== label) break;
+          prefix.push(stops[i]);
+        }
+        onChange(next, multiple && prefix.length === labels.length ? prefix.at(-1)?.id : undefined, prefix);
+        setOpen(true); setActive(-1); }}
       onKeyDown={(event) => {
         if (autoSelectAirport) return;
         if (event.key === "Escape") { if (open) event.stopPropagation(); setOpen(false); setActive(-1); }
