@@ -7,6 +7,8 @@ import { EnquiryProvider } from "@/components/enquiry";
 import { Reveal } from "@/components/reveal";
 import { SmoothScroll } from "@/components/smooth-scroll";
 import { BrandSplash } from "@/components/brand-splash";
+import { FloatingChat } from "@/components/floating-chat";
+import "./chat.css";
 import "lenis/dist/lenis.css";
 import "./globals.css";
 import "./typography.css";
@@ -26,5 +28,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body id="top" className={`${cal.variable} ${dm.variable}`}><BrandSplash /><div id="site-content"><EnquiryProvider><TripWalletProvider><a className="skip-link" href="#main">Skip to content</a><Header />{children}<Footer /><Reveal /><SmoothScroll /></TripWalletProvider></EnquiryProvider></div></body></html>;
+  return <html lang="en"><body id="top" className={`${cal.variable} ${dm.variable}`}><BrandSplash /><div id="site-content"><EnquiryProvider><TripWalletProvider><a className="skip-link" href="#main">Skip to content</a><Header />{children}<Footer /><FloatingChat /><Reveal /><SmoothScroll /></TripWalletProvider></EnquiryProvider></div></body></html>;
 }

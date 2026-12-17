@@ -15,3 +15,5 @@ public/videos/
 .open-next/
 .wrangler/
 .dev.vars*
+
+.next-gochat-test/
