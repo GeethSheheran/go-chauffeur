@@ -48,16 +48,22 @@ export function FloatingChat() {
     const name = String(data.get("name") || "").trim();
     const phone = String(data.get("phone") || "").trim();
     const text = String(data.get("message") || "").trim();
-    if (!name || !/^\+?[\d\s().-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ""))) {
-      setError("Please enter your name and a valid phone number, including country code.");
+    if (!name) {
+      setError("Please enter your name.");
+      return;
+    }
+    if (!/^\+?[\d\s().-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ""))) {
+      setError("Please enter a valid phone number with your country code.");
       return;
     }
     const details = { name, phone };
-    conversationId.current = crypto.randomUUID();
+    // Phones on a local HTTP network may lack randomUUID.
+    conversationId.current = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
     setContact(details);
     setError("");
     const initial: ChatMessage[] = text ? [{ id: ++sequence.current, text, side: "visitor" }] : [];
-    initial.push({ id: ++sequence.current, side: "team", text: `Hi ${name}, I’m GoChat! Thank you for sharing your details. Please leave any extra information here while you wait to connect with our team.` });
+    const prompt = text ? "You can add more trip details here." : "Where would you like to go, and when?";
+    initial.push({ id: ++sequence.current, side: "team", text: `Hi ${name}, I’m GoChat! I collect trip details for our team. ${prompt}` });
     setMessages(initial);
     queueSubmission(details, text, false);
   }
@@ -67,7 +73,9 @@ export function FloatingChat() {
     if (!contact || !draft.trim()) return;
     const text = draft.trim();
     const visitor: ChatMessage = { id: ++sequence.current, text, side: "visitor" };
-    const reply: ChatMessage = { id: ++sequence.current, side: "team", whatsapp: true, text: "For a quicker response, connect directly with our team on WhatsApp using the button below." };
+    const reply: ChatMessage = { id: ++sequence.current, side: "team", whatsapp: true, text: whatsappUrl
+      ? "For a quicker response, open WhatsApp and send your trip details to our team."
+      : "You can add more trip details here." };
     setMessages((current) => [...current, visitor, reply]);
     setDraft("");
     queueSubmission(contact, text, true);
@@ -109,7 +117,7 @@ export function FloatingChat() {
             <button type="submit" className="chat-send" aria-label="Send message" disabled={!draft.trim()}><svg className="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13" /></svg></button>
           </form>
         </> : <form className="chat-form" onSubmit={submit}>
-          <label htmlFor="chat-name">Your name<input id="chat-name" name="name" autoComplete="name" placeholder="How should we call you?" required maxLength={100} /></label>
+          <label htmlFor="chat-name">Your name<input id="chat-name" name="name" autoComplete="name" placeholder="What should we call you?" required maxLength={100} /></label>
           <label htmlFor="chat-phone">Phone number<input id="chat-phone" name="phone" type="tel" autoComplete="tel" placeholder="e.g. +94 77 123 4567" required maxLength={30} aria-describedby="chat-phone-hint" /><span id="chat-phone-hint" className="small-note">Include your country code.</span></label>
           <label htmlFor="chat-message">Your message <span className="chat-optional">(optional)</span><textarea id="chat-message" name="message" placeholder="Your dates, destinations or anything on your mind…" rows={3} maxLength={2000} /></label>
           {error && <p className="field-error" role="alert">{error}</p>}

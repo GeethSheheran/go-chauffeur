@@ -22,6 +22,7 @@ test("GoChat collects details, replies despite storage failure, and offers Whats
   await page.getByLabel("Phone number").fill("+94 77 123 4567");
   await page.getByRole("button", { name: "Start chat", exact: true }).click();
   await expect(page.getByRole("log")).toContainText("I’m GoChat!");
+  await expect(page.getByRole("log")).toContainText("Where would you like to go, and when?");
   await expect(page.locator(".chat-bubble-visitor")).toHaveCount(0);
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   const input = page.getByRole("textbox", { name: "Your message", exact: true });
@@ -52,4 +53,41 @@ test("GoChat collects details, replies despite storage failure, and offers Whats
   await expect(launcher).toBeFocused();
   await launcher.click();
   await expect(page.getByRole("log")).toContainText("We arrive at 6pm.");
+});
+
+test("GoChat preserves trip text and links follow-ups without randomUUID", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(crypto, "randomUUID", { value: undefined }));
+  const requests: Record<string, string>[] = [];
+  await page.route("**/api/chat", async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Decline cookies" }).click();
+  await page.getByRole("button", { name: "Chat with GoChauffeur" }).click();
+  const dialog = page.locator("#floating-chat");
+  const start = dialog.getByRole("button", { name: "Start chat" });
+  const trip = "Colombo → Galle\n2 adults & 1 child 🧳";
+  await dialog.getByLabel("Your name").fill("   ");
+  await dialog.getByLabel("Phone number").fill("+94 77 123 4567");
+  await dialog.getByLabel("Your message").fill(trip);
+  await start.click();
+  await expect(dialog.getByRole("alert")).toHaveText("Please enter your name.");
+  expect(requests).toHaveLength(0);
+  await dialog.getByLabel("Your name").fill("  Zoë  ");
+  await start.click();
+  await expect(dialog.getByRole("log")).toContainText("Hi Zoë, I’m GoChat!");
+  await expect(dialog.locator(".chat-bubble-visitor p")).toHaveText(trip);
+  const input = dialog.getByLabel("Your message");
+  await input.fill("   ");
+  await expect(dialog.getByRole("button", { name: "Send message" })).toBeDisabled();
+  const extra = "Pickup at gate #3 + luggage";
+  await input.fill(extra);
+  await input.press("Enter");
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[0]).toMatchObject({ from_name: "Zoë", message: trip, message_type: "New enquiry" });
+  expect(requests[0].conversation_id).toMatch(/^[a-zA-Z0-9-]{1,100}$/);
+  expect(requests[1]).toMatchObject({ conversation_id: requests[0].conversation_id, message: extra, message_type: "Follow-up" });
+  const link = dialog.getByRole("link", { name: "Chat with our team" });
+  expect(new URL((await link.getAttribute("href"))!).searchParams.get("text")).toContain(trip + "\n" + extra);
 });
