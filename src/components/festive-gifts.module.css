@@ -1,0 +1,58 @@
+.scene { position: fixed; inset: auto 0 0; height: 225px; z-index: 35; pointer-events: none; overflow: clip; }
+.sleigh { position: absolute; left: 0; bottom: calc(8px + env(safe-area-inset-bottom)); width: 420px; visibility: hidden; will-change: transform; }
+.sleigh img { display: block; width: 100%; height: auto; filter: drop-shadow(0 5px 4px rgb(22 54 42 / 15%)); }
+.drop { position: absolute; bottom: calc(2px + env(safe-area-inset-bottom)); width: 76px; margin-left: -38px; }
+.tumble { animation: tumble var(--fall-duration) both; transform-origin: 50% 80%; }
+.gift { position: relative; display: block; width: 76px; height: 76px; padding: 0; border: 0; background: transparent; pointer-events: auto; transition: transform 220ms ease; }
+.gift:hover, .gift:focus-visible { transform: translateY(-7px) scale(1.2); }
+.gift:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; border-radius: 8px; }
+.gift[data-selected="true"] { opacity: 0; pointer-events: none; }
+.departing { animation: sweep 650ms var(--exit-delay) ease-in both; pointer-events: none; }
+.departing .gift { pointer-events: none; }
+.model { position: relative; display: block; width: 100%; height: 100%; filter: drop-shadow(0 5px 3px rgb(22 54 42 / 20%)); }
+.model canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+.model[data-renderer="three"] .fallbackBox { display: none; }
+.fallbackBox { position: absolute; left: 27%; top: 30%; width: 48%; height: 46%; background: linear-gradient(90deg, #286346 45%, #efcd83 45%, #efcd83 60%, #53c66a 60%); border: 1px solid #16362a; transform: perspective(250px) rotateY(-22deg) rotateX(8deg); box-shadow: 7px 5px 0 #16362a; }
+.fallbackBox > span { position: absolute; top: -12%; left: -5%; width: 110%; height: 20%; background: #53c66a; border: 1px solid #16362a; }
+.fallbackBox > span::before { content: "∞"; position: absolute; left: 20%; bottom: 25%; color: #efcd83; font: 600 30px/1 sans-serif; }
+.dialog { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 24px 16px; border: 0; background: transparent; color: var(--forest); overflow: auto; overscroll-behavior: contain; }
+.dialog[open] { display: grid; place-items: center; }
+.dialog::backdrop { background: rgb(12 39 28 / 65%); backdrop-filter: blur(5px); }
+.dialog .close { position: fixed; z-index: 2; top: max(18px, env(safe-area-inset-top)); right: max(18px, env(safe-area-inset-right)); background: white; }
+.flight { position: fixed; left: 50%; top: 50%; width: min(320px, 80vw); height: min(320px, 80vw); margin-left: max(-160px, -40vw); margin-top: max(-160px, -40vw); pointer-events: none; transform: translate(var(--flight-x), var(--flight-y)) scale(var(--flight-scale)); }
+.flight[data-ready="true"] { animation: fly 1350ms cubic-bezier(.2,.7,.22,1) both; }
+.flight .model { filter: drop-shadow(0 18px 24px rgb(0 0 0 / 25%)); }
+.flight .model[data-renderer="fallback"] .fallbackBox { animation: fallbackSpin 1350ms ease-out both; }
+.openingLabel { position: fixed; top: calc(50% + min(160px, 40vw)); left: 16px; right: 16px; text-align: center; color: var(--mint); font-size: 13px; animation: label 500ms 500ms both; pointer-events: none; }
+.offer { position: relative; width: min(460px, 100%); margin: 80px auto 24px; border: 1px solid var(--line); background: var(--white); box-shadow: 0 24px 80px rgb(22 54 42 / 22%); animation: reveal 400ms ease-out; }
+.offerArt { position: relative; display: flex; align-items: center; justify-content: flex-end; min-height: 130px; padding: 24px 26px 24px 205px; background: var(--cloud); border-bottom: 1px solid var(--line); color: var(--forest); }
+.offerGift { position: absolute; left: -22px; top: -94px; display: block; width: 280px; height: 280px; pointer-events: none; transform: rotate(-10deg); }
+.offerArt > span:last-child { font-family: var(--font-cal), sans-serif; font-size: 22px; }
+.offerBody { padding: 32px; }
+.offerBody h2 { color: var(--forest); font-size: clamp(32px, 7vw, 44px); margin: 14px 0 18px; }
+.offerBody h2 span { color: var(--green); }
+.offerBody p { font-size: 13px; color: var(--secondary); line-height: 1.8; }
+.offerBody a { display: flex; margin-top: 24px; font-size: 12px; }
+@keyframes tumble {
+  0% { transform: translate(0, var(--drop-height)) rotate(var(--roll)) scale(.8); opacity: 0; }
+  10% { opacity: 1; }
+  48% { transform: translate(calc(var(--drift) * .5), 0) rotate(calc(var(--tilt) - 32deg)); }
+  65% { transform: translate(calc(var(--drift) * .75), var(--bounce)) rotate(calc(var(--tilt) + 18deg)); }
+  82% { transform: translate(var(--drift), 0) rotate(calc(var(--tilt) - 6deg)); }
+  92% { transform: translate(var(--drift), -3px) rotate(calc(var(--tilt) + 3deg)); }
+  100% { transform: translate(var(--drift), 0) rotate(var(--tilt)); }
+}
+@keyframes sweep { to { transform: translateY(110px) rotate(15deg); opacity: 0; } }
+@keyframes fly { to { transform: translate(0, 0) scale(1); } }
+@keyframes fallbackSpin { to { transform: perspective(250px) rotateY(698deg) rotateX(8deg); } }
+@keyframes label { from { opacity: 0; } to { opacity: 1; } }
+@keyframes reveal { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+@media (max-width: 600px) { .scene { height: 165px; } .sleigh { width: 280px; } .offerBody { padding: 26px; } .offerArt { min-height: 118px; padding: 22px 18px 22px 155px; } .offerGift { width: 235px; height: 235px; left: -32px; top: -77px; } .offerArt > span:last-child { font-size: 19px; } }
+@media (prefers-reduced-motion: reduce) { .tumble, .departing, .offer { animation: none; } .departing { visibility: hidden; } .gift { transition: none; } }
+:global(body:has(.analytics-consent)) .scene { visibility: hidden; }
+:global(body:has(.analytics-consent)) .sleigh { visibility: hidden !important; }
+
+.offerBody .claim { color: var(--white); background: var(--forest); gap: 12px; }
+.offerBody .claim:hover, .offerBody .claim:focus-visible { color: var(--white); background: #24573e; }
+.offerBody .claim > :global(.icon):first-child { width: 18px; height: 18px; }
+.offerBody .claim > :global(.icon):last-child { background: var(--green); color: var(--forest); }
